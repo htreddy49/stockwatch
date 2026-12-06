@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { fetchQuotes, friendlyError } from '@/lib/api';
-import { formatMoney, formatPercent, formatSignedMoney, parseNumber, plLabel } from '@/lib/format';
+import { formatMoney, formatPercent, formatQuantity, formatSignedMoney, parseNumber, plLabel } from '@/lib/format';
 import { profitLoss } from '@/lib/rules';
 import type { Quote, Status, WatchlistInput, WatchlistItem } from '@/lib/types';
 import { radius, spacing, useColors } from '@/theme';
@@ -42,6 +42,8 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
   }, [symbol]);
 
   const price = quote?.price;
+  // An owned stock with purchases: its average cost and shares come from the purchase list.
+  const fromPurchases = status === 'owned' && initial?.status === 'owned' && (initial.purchase_count ?? 0) > 0;
   // Editing a field clears its error straight away.
   const field = (key: string, setter: (s: string) => void) => (text: string) => {
     setter(text);
@@ -50,8 +52,8 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
   const fill = (key: string, setter: (s: string) => void, factor: number) => price && field(key, setter)((price * factor).toFixed(2));
 
   // Live profit/loss preview while typing.
-  const bp = parseNumber(buyPrice);
-  const qty = parseNumber(quantity);
+  const bp = fromPurchases ? initial!.buy_price : parseNumber(buyPrice);
+  const qty = fromPurchases ? initial!.quantity : parseNumber(quantity);
   const preview =
     status === 'owned' && price && bp && qty && !Number.isNaN(bp) && !Number.isNaN(qty)
       ? profitLoss({ status, buy_price: bp, quantity: qty, buy_target: null, sell_target: null }, price)
@@ -70,8 +72,10 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
     if (status === 'watching') {
       e.buyTarget = positive(buyTarget, 'the price you want to buy at', true);
     } else {
-      e.buyPrice = positive(buyPrice, 'the price you paid', true);
-      e.quantity = positive(quantity, 'how many shares you have', true);
+      if (!fromPurchases) {
+        e.buyPrice = positive(buyPrice, 'the price you paid', true);
+        e.quantity = positive(quantity, 'how many shares you have', true);
+      }
       e.sellTarget = positive(sellTarget, 'a sell price', false);
     }
     setErrors(e);
@@ -139,6 +143,11 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
 
       {status === 'watching' ? (
         <View style={{ gap: spacing.sm }}>
+          {initial?.status === 'owned' && (initial.purchase_count ?? 0) > 0 && (
+            <Banner kind="info">
+              Sold all your shares? Saving as “watching” clears your {initial.purchase_count === 1 ? 'purchase' : `${initial.purchase_count} purchases`} for this stock.
+            </Banner>
+          )}
           <TextField
             label="I want to buy at"
             prefix="$"
@@ -157,28 +166,43 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
         </View>
       ) : (
         <>
-          <View style={{ gap: spacing.sm }}>
-            <TextField
-              label="I bought at"
-              prefix="$"
-              value={buyPrice}
-              onChangeText={field('buyPrice', setBuyPrice)}
-              error={errors.buyPrice}
-              keyboardType="decimal-pad"
-              placeholder="0.00"
-            />
-            <View style={{ flexDirection: 'row' }}>
-              <Chip enabled={!!price} label="Use today’s price" onPress={() => fill('buyPrice', setBuyPrice, 1)} />
+          {fromPurchases ? (
+            <View style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1.5, borderRadius: radius.lg, padding: spacing.lg, flexDirection: 'row', gap: spacing.lg }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.textMuted, fontSize: 13 }}>{initial!.purchase_count > 1 ? 'Average cost' : 'Bought at'}</Text>
+                <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }}>{formatMoney(initial!.buy_price)}</Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: c.textMuted, fontSize: 13 }}>Shares</Text>
+                <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }}>{formatQuantity(initial!.quantity ?? 0)}</Text>
+              </View>
             </View>
-          </View>
-          <TextField
-            label="Number of shares"
-            value={quantity}
-            onChangeText={field('quantity', setQuantity)}
-            error={errors.quantity}
-            keyboardType="decimal-pad"
-            placeholder="e.g. 10"
-          />
+          ) : (
+            <>
+            <View style={{ gap: spacing.sm }}>
+              <TextField
+                label="I bought at"
+                prefix="$"
+                value={buyPrice}
+                onChangeText={field('buyPrice', setBuyPrice)}
+                error={errors.buyPrice}
+                keyboardType="decimal-pad"
+                placeholder="0.00"
+              />
+              <View style={{ flexDirection: 'row' }}>
+                <Chip enabled={!!price} label="Use today’s price" onPress={() => fill('buyPrice', setBuyPrice, 1)} />
+              </View>
+            </View>
+            <TextField
+              label="Number of shares"
+              value={quantity}
+              onChangeText={field('quantity', setQuantity)}
+              error={errors.quantity}
+              keyboardType="decimal-pad"
+              placeholder="e.g. 10"
+            />
+            </>
+          )}
           {preview && (
             <Banner kind={plLabel(preview.amount) === 'Loss' ? 'error' : plLabel(preview.amount) === 'Profit' ? 'success' : 'info'}>
               {plLabel(preview.amount) === 'Break-even'

@@ -66,7 +66,8 @@ function StockCardImpl({ item, quote, onPress }: Props) {
         <View style={[styles.plBox, { backgroundColor: pl ? (pl.amount >= 0 ? c.upBg : c.downBg) : c.surfaceAlt }]}>
           <View style={{ flex: 1 }}>
             <Text style={{ color: c.textMuted, fontSize: 12 }}>
-              {formatQuantity(item.quantity)} {item.quantity === 1 ? 'share' : 'shares'} bought at {formatMoney(item.buy_price)}
+              {formatQuantity(item.quantity)} {item.quantity === 1 ? 'share' : 'shares'}
+              {item.purchase_count > 1 ? ` · avg. cost ${formatMoney(item.buy_price)}` : ` bought at ${formatMoney(item.buy_price)}`}
             </Text>
             <Text style={{ color: pl ? (pl.amount >= 0 ? c.up : c.down) : c.textMuted, fontSize: 17, fontWeight: '700', marginTop: 2 }}>
               {pl ? `${plLabel(pl.amount)} ${formatSignedMoney(pl.amount)} (${formatPercent(pl.percent)})` : 'Profit / loss: —'}

@@ -10,6 +10,7 @@ A simple stock watchlist for iOS, Android and web. Track the stocks you want to 
 
 - **Watching a stock:** set the price you want to buy at. You get an alert when the price **drops to** it.
 - **Own a stock:** enter what you paid and how many shares. The app shows your **profit or loss** live, and you can set a sell price to get an alert when the price **rises to** it.
+- **Bought more than once?** Add each purchase (price, shares, date). The app works out your **average cost** and total shares, and profit/loss uses them.
 - Each card shows the current price and the **change from yesterday's close**.
 - The top of the list shows the total value and profit or loss of everything you own.
 - Each alert fires **once**. It re-arms when you change the target or tap "Turn alert back on".
@@ -33,9 +34,11 @@ src/app/            screens (file-based routes)
 src/components/     StockCard, StockForm, UI building blocks
 src/lib/            Supabase client, API calls, formatting, push registration
 supabase/
-  migrations/       tables, security policies, triggers, alert schedule
+  migrations/       tables, security policies, triggers, alert schedule, purchases/average cost
   functions/        quotes, check-alerts, delete-account (+ shared rules and tests)
 ```
+
+Each owned stock has a list of purchases. The database keeps the stock's `buy_price` (average cost) and `quantity` (total shares) in sync with that list using triggers, so the alert checker never has to know about individual purchases.
 
 The profit/loss and "target hit" rules live in one file (`supabase/functions/_shared/rules.ts`) that both the app and the server import, so they always agree.
 

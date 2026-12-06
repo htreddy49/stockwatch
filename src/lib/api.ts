@@ -1,6 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
-import type { Quote, SymbolMatch, WatchlistInput, WatchlistItem } from './types';
+import type { Purchase, Quote, SymbolMatch, WatchlistInput, WatchlistItem } from './types';
 
 /** Turn Supabase/Postgres errors into short messages a person can act on. */
 export function friendlyError(e: unknown): string {
@@ -8,6 +8,7 @@ export function friendlyError(e: unknown): string {
   const msg = err?.message ?? String(e);
   if (err?.code === '23505') return 'That stock is already on your watchlist.';
   if (/limit reached/i.test(msg)) return 'You can track up to 50 stocks.';
+  if (/at least one purchase/i.test(msg)) return 'A stock you own needs at least one purchase. To remove it, use “Remove from watchlist”.';
   if (/Failed to fetch|Network request failed/i.test(msg)) return 'No connection. Check your internet and try again.';
   return msg;
 }
@@ -40,7 +41,7 @@ export async function searchSymbols(query: string): Promise<SymbolMatch[]> {
 // ─── Watchlist (Row-Level Security limits every query to the signed-in user) ───
 
 const COLUMNS =
-  'id, user_id, symbol, name, status, buy_target, buy_price, quantity, sell_target, alert_enabled, alert_triggered_at, alert_price, created_at, updated_at';
+  'id, user_id, symbol, name, status, buy_target, buy_price, quantity, sell_target, alert_enabled, alert_triggered_at, alert_price, purchase_count, created_at, updated_at';
 
 function normalize(row: Record<string, unknown>): WatchlistItem {
   // numeric columns arrive as strings or numbers depending on size; make them numbers.
@@ -81,6 +82,29 @@ export async function updateItem(id: string, patch: Partial<WatchlistInput> & { 
 
 export async function deleteItem(id: string): Promise<void> {
   const { error } = await supabase.from('watchlist_items').delete().eq('id', id);
+  if (error) throw error;
+}
+
+// ─── Purchases (each buy of an owned stock; the database keeps the average cost up to date) ───
+
+export async function listPurchases(itemId: string): Promise<Purchase[]> {
+  const { data, error } = await supabase
+    .from('purchases')
+    .select('id, item_id, price, quantity, bought_on, created_at')
+    .eq('item_id', itemId)
+    .order('bought_on', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ ...r, price: Number(r.price), quantity: Number(r.quantity) }));
+}
+
+export async function addPurchase(itemId: string, p: { price: number; quantity: number; bought_on: string }): Promise<void> {
+  const { error } = await supabase.from('purchases').insert({ item_id: itemId, ...p });
+  if (error) throw error;
+}
+
+export async function deletePurchase(id: string): Promise<void> {
+  const { error } = await supabase.from('purchases').delete().eq('id', id);
   if (error) throw error;
 }
 

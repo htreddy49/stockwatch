@@ -25,6 +25,7 @@
         "npm:eslint-config-expo@~58.0.4",
         "npm:eslint@9",
         "npm:expo-constants@~58.0.16",
+        "npm:expo-dev-client@~58.0.22",
         "npm:expo-device@~58.0.5",
         "npm:expo-linking@~58.0.17",
         "npm:expo-notifications@~58.1.11",

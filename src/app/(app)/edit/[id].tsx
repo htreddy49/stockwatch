@@ -1,9 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
+import { PurchaseList } from '@/components/PurchaseList';
 import { StockForm } from '@/components/StockForm';
 import { Banner, Button, Screen } from '@/components/ui';
-import { deleteItem, friendlyError, getItem, updateItem } from '@/lib/api';
+import { deleteItem, fetchQuotes, friendlyError, getItem, updateItem } from '@/lib/api';
 import { confirmAsync } from '@/lib/dialog';
 import { formatMoney } from '@/lib/format';
 import type { WatchlistItem } from '@/lib/types';
@@ -15,6 +16,7 @@ export default function EditStockScreen() {
   const [item, setItem] = useState<WatchlistItem | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<'rearm' | 'delete' | null>(null);
+  const [price, setPrice] = useState<number | null>(null);
 
   useEffect(() => {
     getItem(id)
@@ -24,6 +26,24 @@ export default function EditStockScreen() {
         setItem(null);
       });
   }, [id]);
+
+  const symbol = item?.symbol;
+  useEffect(() => {
+    if (!symbol) return;
+    fetchQuotes([symbol])
+      .then((q) => setPrice(q[symbol]?.price ?? null))
+      .catch(() => {});
+  }, [symbol]);
+
+  // After a purchase is added/removed the database recalculates the average; fetch it.
+  async function reloadItem() {
+    try {
+      const fresh = await getItem(id);
+      if (fresh) setItem(fresh);
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+  }
 
   if (item === undefined) {
     return (
@@ -84,7 +104,7 @@ export default function EditStockScreen() {
       )}
 
       <StockForm
-        key={item.updated_at}
+        key={item.id}
         symbol={item.symbol}
         name={item.name}
         initial={item}
@@ -93,7 +113,14 @@ export default function EditStockScreen() {
           await updateItem(item.id, input);
           router.back();
         }}
-        footer={<Button title="Remove from watchlist" variant="danger" icon="trash-outline" onPress={remove} loading={busy === 'delete'} />}
+        footer={
+          <View style={{ gap: spacing.xl }}>
+            {item.status === 'owned' && item.purchase_count > 0 && (
+              <PurchaseList itemId={item.id} symbol={item.symbol} currentPrice={price} onChanged={reloadItem} />
+            )}
+            <Button title="Remove from watchlist" variant="danger" icon="trash-outline" onPress={remove} loading={busy === 'delete'} />
+          </View>
+        }
       />
     </Screen>
   );

@@ -15,6 +15,8 @@ export interface WatchlistItem {
   alert_enabled: boolean;
   alert_triggered_at: string | null;
   alert_price: number | null;
+  /** Number of purchases behind buy_price (average cost) and quantity (total shares). */
+  purchase_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -40,4 +42,13 @@ export interface SymbolMatch {
   symbol: string;
   name: string;
   type: string;
+}
+
+export interface Purchase {
+  id: string;
+  item_id: string;
+  price: number;
+  quantity: number;
+  bought_on: string; // YYYY-MM-DD
+  created_at: string;
 }
