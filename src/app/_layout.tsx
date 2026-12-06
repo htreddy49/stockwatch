@@ -27,6 +27,8 @@ function RootNavigator() {
       <Stack.Protected guard={!session}>
         <Stack.Screen name="(auth)" />
       </Stack.Protected>
+      {/* Google/Apple return here; open whether signed in or not. */}
+      <Stack.Screen name="auth/callback" />
     </Stack>
   );
 }

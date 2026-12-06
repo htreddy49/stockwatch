@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { type TextInputInstance } from 'react-native';
+import { SocialButtons } from '@/components/SocialButtons';
 import { Banner, Button, Heading, Screen, TextField } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { authErrorMessage, validateEmail, validatePassword } from '@/lib/validation';
@@ -86,6 +87,7 @@ export default function SignupScreen() {
         onSubmitEditing={onSignup}
       />
       <Button title="Create account" onPress={onSignup} loading={loading} />
+      <SocialButtons onError={setError} />
     </Screen>
   );
 }

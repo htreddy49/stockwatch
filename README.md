@@ -14,7 +14,7 @@ A simple stock watchlist for iOS, Android and web. Track the stocks you want to 
 - Each card shows the current price and the **change from yesterday's close**.
 - The top of the list shows the total value and profit or loss of everything you own.
 - Each alert fires **once**. It re-arms when you change the target or tap "Turn alert back on".
-- Log in with email and password. Forgot password works with a 6-digit code from email. You can delete your account in Settings.
+- Log in with email and password, or **Continue with Google / Apple** (native Apple sheet on iPhone). Forgot password works with a 6-digit code from email. You can delete your account in Settings.
 
 ## How it's built
 
@@ -44,7 +44,7 @@ The profit/loss and "target hit" rules live in one file (`supabase/functions/_sh
 
 ### Security
 - **Row-Level Security** on every table: users can only read or change their own rows (tested against Postgres).
-- Login sessions are stored in the phone's **encrypted keychain/keystore** (`expo-secure-store`).
+- Login sessions are stored in the phone's **encrypted keychain/keystore** (`expo-secure-store`). Google/Apple sign-in uses the **PKCE** flow, and native Apple sign-in uses a one-time nonce.
 - Stock API key, service-role key and cron secret exist **only on the server**.
 - Input is validated in the app and again by database constraints (symbol format, positive numbers, 50-stock cap).
 - The alert job is protected by a shared secret, and each hit is claimed atomically so you never get a duplicate notification.
@@ -102,6 +102,10 @@ select vault.create_secret('your-random-string', 'cron_secret');
 - **Emails → Reset Password** template: add the code so people can type it in the app, e.g. `Your code is {{ .Token }}`.
 - Email confirmation for sign-up is on by default. Keep it on for production.
 - Supabase's built-in email sender is rate-limited. Before launch, add your own SMTP (Authentication → SMTP Settings).
+
+### 4b. Google and Apple sign-in (optional, any time)
+
+Follow [docs/SOCIAL_LOGIN.md](docs/SOCIAL_LOGIN.md). The buttons appear by themselves once a provider is switched on in Supabase.
 
 ### 5. Run the app
 

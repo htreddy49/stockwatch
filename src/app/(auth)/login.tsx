@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { Link } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Text, View, type TextInputInstance } from 'react-native';
+import { SocialButtons } from '@/components/SocialButtons';
 import { Banner, Button, Screen, TextField } from '@/components/ui';
 import { supabase } from '@/lib/supabase';
 import { authErrorMessage, validateEmail } from '@/lib/validation';
@@ -69,6 +70,7 @@ export default function LoginScreen() {
       </Link>
 
       <Button title="Log in" onPress={onLogin} loading={loading} />
+      <SocialButtons onError={setError} />
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: spacing.sm }}>
         <Text style={{ color: c.textMuted }}>New here?</Text>

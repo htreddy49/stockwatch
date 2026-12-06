@@ -5,6 +5,9 @@ import { AppState, Platform } from 'react-native';
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 
+export const supabaseUrl = url;
+export const supabaseAnonKey = anonKey;
+
 export const supabaseConfigured = /^https?:\/\//.test(url) && anonKey.length > 20;
 
 /**
@@ -52,7 +55,12 @@ export const supabase = createClient(
       storage: Platform.OS === 'web' ? undefined : secureChunkedStorage,
       autoRefreshToken: true,
       persistSession: true,
-      detectSessionInUrl: false,
+      // PKCE: the Google/Apple redirect carries a one-time code, exchanged for a session using a
+      // secret that never left this device.
+      flowType: 'pkce',
+      // On web the redirect lands back on the page and the client exchanges the code itself.
+      // On mobile the code is exchanged in src/lib/socialAuth.ts.
+      detectSessionInUrl: Platform.OS === 'web',
     },
   },
 );
