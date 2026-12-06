@@ -1,0 +1,12 @@
+project_id = "stockwatch"
+
+# The gateway checks the user's JWT before these run.
+[functions.quotes]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+# Called by pg_cron, not by users; it checks its own CRON_SECRET header instead.
+[functions.check-alerts]
+verify_jwt = false
