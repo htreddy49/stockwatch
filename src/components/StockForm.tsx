@@ -1,15 +1,18 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import { fetchQuotes, friendlyError } from '@/lib/api';
-import { formatMoney, formatPercent, formatQuantity, formatSignedMoney, parseNumber, plLabel } from '@/lib/format';
-import { profitLoss } from '@/lib/rules';
-import type { Quote, Status, WatchlistInput, WatchlistItem } from '@/lib/types';
+import { currencySymbol, formatMoney, formatPercent, formatQuantity, formatSignedMoney, parseNumber, plLabel } from '@/lib/format';
+import { currencyOf, profitLoss, quoteKey } from '@/lib/rules';
+import type { Exchange, Quote, Status, WatchlistInput, WatchlistItem } from '@/lib/types';
 import { radius, spacing, useColors } from '@/theme';
 import { Banner, Button, Segmented, TextField } from './ui';
 
 interface Props {
   symbol: string;
   name: string | null;
+  /** US by default; NSE/BSE stocks also need their Upstox instrument key. */
+  exchange?: Exchange;
+  instrumentKey?: string | null;
   initial?: WatchlistItem;
   submitLabel: string;
   onSubmit: (input: WatchlistInput) => Promise<void>;
@@ -18,8 +21,10 @@ interface Props {
 
 const toText = (n: number | null | undefined) => (n == null ? '' : String(n));
 
-export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer }: Props) {
+export function StockForm({ symbol, name, exchange = 'US', instrumentKey = null, initial, submitLabel, onSubmit, footer }: Props) {
   const c = useColors();
+  const cur = currencyOf(exchange);
+  const key = quoteKey({ exchange, symbol, instrument_key: instrumentKey });
   const [quote, setQuote] = useState<Quote | null | undefined>(undefined);
   const [status, setStatus] = useState<Status>(initial?.status ?? 'watching');
   const [buyTarget, setBuyTarget] = useState(toText(initial?.buy_target));
@@ -33,13 +38,13 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
 
   useEffect(() => {
     let alive = true;
-    fetchQuotes([symbol])
-      .then((q) => alive && setQuote(q[symbol] ?? null))
+    fetchQuotes([key])
+      .then(({ quotes }) => alive && setQuote(quotes[key] ?? null))
       .catch(() => alive && setQuote(null));
     return () => {
       alive = false;
     };
-  }, [symbol]);
+  }, [key]);
 
   const price = quote?.price;
   // An owned stock with purchases: its average cost and shares come from the purchase list.
@@ -84,6 +89,8 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
     const input: WatchlistInput = {
       symbol,
       name,
+      exchange,
+      instrument_key: exchange === 'US' ? null : instrumentKey,
       status,
       // Keep the other mode's numbers so switching back and forth doesn't lose them.
       buy_target: parseNumber(buyTarget),
@@ -113,15 +120,18 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
     <View style={{ gap: spacing.lg }}>
       {/* Current price */}
       <View style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1.5, borderRadius: radius.lg, padding: spacing.lg }}>
-        <Text style={{ fontSize: 22, fontWeight: '800', color: c.text }}>{symbol}</Text>
+        <Text style={{ fontSize: 22, fontWeight: '800', color: c.text }}>
+          {symbol}
+          {exchange !== 'US' && <Text style={{ fontSize: 14, fontWeight: '700', color: c.textMuted }}>  {exchange}</Text>}
+        </Text>
         {!!name && <Text style={{ color: c.textMuted }} numberOfLines={1}>{name}</Text>}
         <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm, marginTop: spacing.sm }}>
           <Text style={{ fontSize: 26, fontWeight: '700', color: c.text }}>
-            {quote === undefined ? '…' : quote ? formatMoney(quote.price) : 'Price unavailable'}
+            {quote === undefined ? '…' : quote ? formatMoney(quote.price, cur) : 'Price unavailable'}
           </Text>
           {quote && (
             <Text style={{ color: quote.change >= 0 ? c.up : c.down, fontWeight: '600' }}>
-              {quote.change >= 0 ? '▲' : '▼'} {formatSignedMoney(quote.change)} ({formatPercent(quote.changePercent)}) today
+              {quote.change >= 0 ? '▲' : '▼'} {formatSignedMoney(quote.change, cur)} ({formatPercent(quote.changePercent)}) today
             </Text>
           )}
         </View>
@@ -150,7 +160,7 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
           )}
           <TextField
             label="I want to buy at"
-            prefix="$"
+            prefix={currencySymbol(cur)}
             value={buyTarget}
             onChangeText={field('buyTarget', setBuyTarget)}
             error={errors.buyTarget}
@@ -170,7 +180,7 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
             <View style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1.5, borderRadius: radius.lg, padding: spacing.lg, flexDirection: 'row', gap: spacing.lg }}>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: c.textMuted, fontSize: 13 }}>{initial!.purchase_count > 1 ? 'Average cost' : 'Bought at'}</Text>
-                <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }}>{formatMoney(initial!.buy_price)}</Text>
+                <Text style={{ color: c.text, fontSize: 18, fontWeight: '700' }}>{formatMoney(initial!.buy_price, cur)}</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={{ color: c.textMuted, fontSize: 13 }}>Shares</Text>
@@ -182,7 +192,7 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
             <View style={{ gap: spacing.sm }}>
               <TextField
                 label="I bought at"
-                prefix="$"
+                prefix={currencySymbol(cur)}
                 value={buyPrice}
                 onChangeText={field('buyPrice', setBuyPrice)}
                 error={errors.buyPrice}
@@ -207,13 +217,13 @@ export function StockForm({ symbol, name, initial, submitLabel, onSubmit, footer
             <Banner kind={plLabel(preview.amount) === 'Loss' ? 'error' : plLabel(preview.amount) === 'Profit' ? 'success' : 'info'}>
               {plLabel(preview.amount) === 'Break-even'
                 ? 'At today’s price you’re at break-even.'
-                : `At today’s price you’re at a ${plLabel(preview.amount).toLowerCase()} of ${formatSignedMoney(preview.amount)} (${formatPercent(preview.percent)}).`}
+                : `At today’s price you’re at a ${plLabel(preview.amount).toLowerCase()} of ${formatSignedMoney(preview.amount, cur)} (${formatPercent(preview.percent)}).`}
             </Banner>
           )}
           <View style={{ gap: spacing.sm }}>
             <TextField
               label="I want to sell at (optional)"
-              prefix="$"
+              prefix={currencySymbol(cur)}
               value={sellTarget}
               onChangeText={field('sellTarget', setSellTarget)}
               error={errors.sellTarget}

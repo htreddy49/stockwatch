@@ -1,22 +1,39 @@
 // Called every minute by pg_cron (see migrations/*_alert_schedule.sql).
 // Finds armed targets, checks live prices, marks hits and sends push notifications.
+// US stocks are priced by Finnhub, Indian (NSE/BSE) stocks by Upstox; each market is only
+// checked while it is open.
 //
 // Auth: header `x-cron-secret` must equal the CRON_SECRET function secret.
 // Add `?force=1` to run outside market hours (handy for testing).
 
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { getQuotes } from '../_shared/finnhub.ts';
+import { getQuotes, type Quote } from '../_shared/finnhub.ts';
 import { json, safeEqual } from '../_shared/http.ts';
-import { activeTarget, isTargetHit, isUsMarketOpen, type Position } from '../_shared/rules.ts';
+import { activeTarget, currencyOf, type Exchange, isMarketOpen, isTargetHit, type Position, quoteKey } from '../_shared/rules.ts';
+import { getIndianQuotes, getUpstoxToken } from '../_shared/upstox.ts';
 
 interface ItemRow extends Position {
   id: string;
   user_id: string;
   symbol: string;
+  exchange: Exchange;
+  instrument_key: string | null;
 }
 
 // Finnhub free tier allows ~60 calls/minute; leave headroom for the app's own refreshes.
-const MAX_SYMBOLS_PER_RUN = 40;
+const MAX_US_SYMBOLS_PER_RUN = 40;
+// Upstox takes up to 500 keys in one call; one call per run is plenty.
+const MAX_INDIAN_KEYS_PER_RUN = 500;
+
+function rotate<T>(all: T[], max: number): T[] {
+  if (all.length <= max) return all;
+  const start = (Math.floor(Date.now() / 60_000) * max) % all.length;
+  return [...all.slice(start), ...all.slice(0, start)].slice(0, max);
+}
+
+function money(value: number, exchange: Exchange): string {
+  return currencyOf(exchange) === 'INR' ? `₹${value.toFixed(2)}` : `$${value.toFixed(2)}`;
+}
 
 Deno.serve(async (req) => {
   const secret = Deno.env.get('CRON_SECRET');
@@ -24,44 +41,55 @@ Deno.serve(async (req) => {
   if (!secret || !safeEqual(given, secret)) return json({ error: 'Unauthorized' }, 401);
 
   const force = new URL(req.url).searchParams.get('force') === '1';
-  if (!force && !isUsMarketOpen()) return json({ skipped: 'market closed' });
+  const usOpen = force || isMarketOpen('US');
+  const inOpen = force || isMarketOpen('NSE');
+  if (!usOpen && !inOpen) return json({ skipped: 'market closed' });
 
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
     auth: { persistSession: false },
   });
 
-  const { data: items, error } = await db
+  let query = db
     .from('watchlist_items')
-    .select('id, user_id, symbol, status, buy_target, buy_price, quantity, sell_target')
+    .select('id, user_id, symbol, exchange, instrument_key, status, buy_target, buy_price, quantity, sell_target')
     .eq('alert_enabled', true)
     .is('alert_triggered_at', null)
-    .or('and(status.eq.watching,buy_target.not.is.null),and(status.eq.owned,sell_target.not.is.null)')
-    .order('updated_at', { ascending: true })
-    .limit(2000);
+    .or('and(status.eq.watching,buy_target.not.is.null),and(status.eq.owned,sell_target.not.is.null)');
+  if (!usOpen) query = query.neq('exchange', 'US');
+  if (!inOpen) query = query.eq('exchange', 'US');
+  const { data, error } = await query.order('updated_at', { ascending: true }).limit(2000);
   if (error) return json({ error: error.message }, 500);
-  if (!items?.length) return json({ checked: 0, hits: 0 });
+  const items = (data ?? []) as ItemRow[];
+  if (!items.length) return json({ checked: 0, hits: 0 });
 
-  // Rotate which symbols get checked if there are more than the per-run budget.
-  const allSymbols = [...new Set(items.map((i) => i.symbol))].sort();
-  const minute = Math.floor(Date.now() / 60_000);
-  const start = allSymbols.length > MAX_SYMBOLS_PER_RUN ? (minute * MAX_SYMBOLS_PER_RUN) % allSymbols.length : 0;
-  const symbols = [...allSymbols.slice(start), ...allSymbols.slice(0, start)].slice(0, MAX_SYMBOLS_PER_RUN);
+  const usSymbols = rotate([...new Set(items.filter((i) => i.exchange === 'US').map((i) => i.symbol))].sort(), MAX_US_SYMBOLS_PER_RUN);
+  const inKeys = rotate(
+    [...new Set(items.filter((i) => i.exchange !== 'US' && i.instrument_key).map((i) => i.instrument_key!))].sort(),
+    MAX_INDIAN_KEYS_PER_RUN,
+  );
 
-  let quotes;
-  try {
-    quotes = await getQuotes(symbols, 5);
-  } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 502);
-  }
+  const quotes: Record<string, Quote | null> = {};
+  const errors: string[] = [];
+  await Promise.all([
+    usSymbols.length ? getQuotes(usSymbols, 5).then((q) => Object.assign(quotes, q)).catch((e) => errors.push(`US: ${e.message}`)) : null,
+    inKeys.length
+      ? (async () => {
+          const token = await getUpstoxToken(db);
+          if (!token) throw new Error('Upstox not connected');
+          Object.assign(quotes, await getIndianQuotes(inKeys, token));
+        })().catch((e) => errors.push(`India: ${e.message}`))
+      : null,
+  ]);
+  if (errors.length && !Object.values(quotes).some(Boolean)) return json({ error: errors.join(' ') }, 502);
 
-  const hits = (items as ItemRow[]).filter((i) => {
-    const q = quotes[i.symbol];
+  const hits = items.filter((i) => {
+    const q = quotes[quoteKey(i)];
     return q && isTargetHit(i, q.price);
   });
 
   const messages: Array<{ user_id: string; title: string; body: string; data: Record<string, unknown> }> = [];
   for (const item of hits) {
-    const price = quotes[item.symbol]!.price;
+    const price = quotes[quoteKey(item)]!.price;
     // Claim the hit atomically so overlapping runs never double-notify.
     const { data: claimed } = await db
       .from('watchlist_items')
@@ -73,16 +101,17 @@ Deno.serve(async (req) => {
 
     const target = activeTarget(item)!;
     const verb = target.kind === 'buy' ? 'buy' : 'sell';
+    const label = item.exchange === 'US' ? item.symbol : `${item.symbol} (${item.exchange})`;
     messages.push({
       user_id: item.user_id,
-      title: `${item.symbol} hit your ${verb} price`,
-      body: `Now $${price.toFixed(2)} (your ${verb} target: $${target.price.toFixed(2)})`,
+      title: `${label} hit your ${verb} price`,
+      body: `Now ${money(price, item.exchange)} (your ${verb} target: ${money(target.price, item.exchange)})`,
       data: { itemId: item.id, symbol: item.symbol, kind: target.kind },
     });
   }
 
   const sent = await sendPushes(db, messages);
-  return json({ checked: symbols.length, hits: messages.length, sent });
+  return json({ checked: usSymbols.length + inKeys.length, hits: messages.length, sent, ...(errors.length ? { warning: errors.join(' ') } : {}) });
 });
 
 // deno-lint-ignore no-explicit-any

@@ -1,6 +1,6 @@
 # StockWatch
 
-A simple stock watchlist for iOS, Android and web. Track the stocks you want to buy and the ones you own, see your profit or loss at a glance, and get a push notification when a stock hits your buy or sell price.
+A simple stock watchlist for iOS, Android and web. Track the stocks you want to buy and the ones you own, see your profit or loss at a glance, and get a push notification when a stock hits your buy or sell price. Works with **US stocks** (Finnhub) and **Indian stocks on NSE/BSE** (your own Upstox account).
 
 | Watchlist | Add a stock | Dark mode |
 |---|---|---|
@@ -14,6 +14,7 @@ A simple stock watchlist for iOS, Android and web. Track the stocks you want to 
 - Each card shows the current price and the **change from yesterday's close**.
 - The top of the list shows the total value and profit or loss of everything you own.
 - Each alert fires **once**. It re-arms when you change the target or tap "Turn alert back on".
+- **Indian stocks (NSE/BSE):** switch Add stock to "India". Prices are in ₹ and come from your own Upstox account (personal use, see [docs/UPSTOX.md](docs/UPSTOX.md)).
 - Log in with email and password, or **Continue with Google / Apple** (native Apple sheet on iPhone). Forgot password works with a 6-digit code from email. You can delete your account in Settings.
 
 ## How it's built
@@ -22,8 +23,8 @@ A simple stock watchlist for iOS, Android and web. Track the stocks you want to 
 |---|---|
 | App (iOS, Android, web) | React Native + Expo SDK 58, Expo Router, TypeScript |
 | Login and database | Supabase (Auth + Postgres with Row-Level Security) |
-| Stock prices | Finnhub, called only from a Supabase Edge Function so the API key never ships in the app |
-| Alerts | `check-alerts` Edge Function, run every minute by `pg_cron` during US market hours, sends notifications through Expo Push |
+| Stock prices | Finnhub (US) and Upstox (India), called only from Supabase Edge Functions so no API key or token ever ships in the app |
+| Alerts | `check-alerts` Edge Function, run every minute by `pg_cron` while the US or Indian market is open, sends notifications through Expo Push |
 
 ```
 src/app/            screens (file-based routes)
@@ -46,6 +47,7 @@ The profit/loss and "target hit" rules live in one file (`supabase/functions/_sh
 - **Row-Level Security** on every table: users can only read or change their own rows (tested against Postgres).
 - Login sessions are stored in the phone's **encrypted keychain/keystore** (`expo-secure-store`). Google/Apple sign-in uses the **PKCE** flow, and native Apple sign-in uses a one-time nonce.
 - Stock API key, service-role key and cron secret exist **only on the server**.
+- The daily Upstox token sits in a table that no app user can read. It's accepted only after Upstox confirms it belongs to your Upstox account, and only your account can request a new one.
 - Input is validated in the app and again by database constraints (symbol format, positive numbers, 50-stock cap).
 - The alert job is protected by a shared secret, and each hit is claimed atomically so you never get a duplicate notification.
 
@@ -107,6 +109,14 @@ select vault.create_secret('your-random-string', 'cron_secret');
 
 Follow [docs/SOCIAL_LOGIN.md](docs/SOCIAL_LOGIN.md). The buttons appear by themselves once a provider is switched on in Supabase.
 
+### 4c. Indian stocks with Upstox (optional, personal use)
+
+Follow [docs/UPSTOX.md](docs/UPSTOX.md). It covers creating an Upstox app, three secrets, and deploying `upstox-notifier` and `upstox-token-request`.
+
+| Indian stocks | Search NSE/BSE | Upstox connection |
+|---|---|---|
+| ![](docs/screenshots/india-watchlist.png) | ![](docs/screenshots/india-search.png) | ![](docs/screenshots/india-settings.png) |
+
 ### 5. Run the app
 
 ```bash
@@ -163,7 +173,7 @@ npm run lint
 npm test
 ```
 
-Server function tests (fake Finnhub, database and push):
+Server function tests (fake Finnhub, Upstox, database and push):
 
 ```bash
 npx deno test --allow-env --allow-net=127.0.0.1 supabase/functions/tests/
@@ -172,6 +182,6 @@ npx deno test --allow-env --allow-net=127.0.0.1 supabase/functions/tests/
 ## Limits to know
 
 - Finnhub's free tier allows about **60 requests per minute**. The alert job checks up to 40 symbols per minute and rotates if there are more. For many users, upgrade the plan or switch provider (`supabase/functions/_shared/finnhub.ts` is the only file to change).
-- Alerts run during regular US market hours (9:30am–4pm ET, Mon–Fri). Market holidays aren't skipped, but no alerts fire because prices don't move.
-- US stocks only for now.
+- Alerts run during regular market hours: US 9:30am–4pm ET, India 9:15am–3:30pm IST, Mon–Fri. Market holidays aren't skipped, but no alerts fire because prices don't move.
+- Indian prices need that day's Upstox approval (one tap in the Upstox app each weekday morning).
 - Prices may be delayed. Tracking only, not financial advice.

@@ -23,6 +23,12 @@ test('formatting', () => {
   assert.equal(formatPercent(0), '0.00%');
 });
 
+test('rupee formatting uses Indian digit grouping', () => {
+  assert.equal(formatMoney(123456.5, 'INR'), '₹1,23,456.50');
+  assert.equal(formatSignedMoney(-50, 'INR'), '−₹50.00');
+  assert.equal(parseNumber('₹1,23,456.5'), 123456.5);
+});
+
 test('plLabel and zero handling', async () => {
   const { plLabel } = await import('./format.ts');
   assert.equal(plLabel(0.001), 'Break-even');

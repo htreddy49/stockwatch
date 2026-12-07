@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { formatMoney, formatPercent, formatQuantity, formatSignedMoney, plLabel } from '@/lib/format';
-import { activeTarget, distanceToTarget, isTargetHit, profitLoss } from '@/lib/rules';
+import { activeTarget, currencyOf, distanceToTarget, isTargetHit, profitLoss } from '@/lib/rules';
 import type { Quote, WatchlistItem } from '@/lib/types';
 import { radius, spacing, useColors } from '@/theme';
 
@@ -14,6 +14,7 @@ interface Props {
 
 function StockCardImpl({ item, quote, onPress }: Props) {
   const c = useColors();
+  const cur = currencyOf(item.exchange);
   const price = quote?.price;
   const target = activeTarget(item);
   const pl = price != null ? profitLoss(item, price) : null;
@@ -27,7 +28,7 @@ function StockCardImpl({ item, quote, onPress }: Props) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${item.symbol}, ${price != null ? formatMoney(price) : 'price loading'}. Tap to edit.`}
+      accessibilityLabel={`${item.symbol}, ${price != null ? formatMoney(price, cur) : 'price loading'}. Tap to edit.`}
       style={({ pressed }) => [styles.card, { backgroundColor: c.surface, borderColor: hit ? c.warn : c.border, opacity: pressed ? 0.85 : 1 }]}
     >
       {/* Row 1: symbol + price */}
@@ -35,6 +36,11 @@ function StockCardImpl({ item, quote, onPress }: Props) {
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
             <Text style={[styles.symbol, { color: c.text }]}>{item.symbol}</Text>
+            {item.exchange !== 'US' && (
+              <View style={[styles.tag, { borderWidth: 1, borderColor: c.border }]}>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: c.textMuted }}>{item.exchange}</Text>
+              </View>
+            )}
             <View style={[styles.tag, { backgroundColor: item.status === 'owned' ? c.upBg : c.surfaceAlt }]}>
               <Text style={{ fontSize: 11, fontWeight: '700', color: item.status === 'owned' ? c.up : c.textMuted }}>
                 {item.status === 'owned' ? 'OWNED' : 'WATCHING'}
@@ -49,11 +55,11 @@ function StockCardImpl({ item, quote, onPress }: Props) {
         </View>
         <View style={{ alignItems: 'flex-end', gap: 2 }}>
           <Text style={[styles.price, { color: c.text }]}>
-            {quote === undefined ? '…' : quote === null ? '—' : formatMoney(quote.price)}
+            {quote === undefined ? '…' : quote === null ? '—' : formatMoney(quote.price, cur)}
           </Text>
           {quote ? (
             <Text style={{ color: dayColor, fontSize: 13, fontWeight: '600' }}>
-              {dayUp ? '▲' : '▼'} {formatSignedMoney(quote.change)} ({formatPercent(quote.changePercent)})
+              {dayUp ? '▲' : '▼'} {formatSignedMoney(quote.change, cur)} ({formatPercent(quote.changePercent)})
             </Text>
           ) : (
             <Text style={{ color: c.textMuted, fontSize: 13 }}>{quote === null ? 'Price unavailable' : 'Loading'}</Text>
@@ -67,16 +73,16 @@ function StockCardImpl({ item, quote, onPress }: Props) {
           <View style={{ flex: 1 }}>
             <Text style={{ color: c.textMuted, fontSize: 12 }}>
               {formatQuantity(item.quantity)} {item.quantity === 1 ? 'share' : 'shares'}
-              {item.purchase_count > 1 ? ` · avg. cost ${formatMoney(item.buy_price)}` : ` bought at ${formatMoney(item.buy_price)}`}
+              {item.purchase_count > 1 ? ` · avg. cost ${formatMoney(item.buy_price, cur)}` : ` bought at ${formatMoney(item.buy_price, cur)}`}
             </Text>
             <Text style={{ color: pl ? (pl.amount >= 0 ? c.up : c.down) : c.textMuted, fontSize: 17, fontWeight: '700', marginTop: 2 }}>
-              {pl ? `${plLabel(pl.amount)} ${formatSignedMoney(pl.amount)} (${formatPercent(pl.percent)})` : 'Profit / loss: —'}
+              {pl ? `${plLabel(pl.amount)} ${formatSignedMoney(pl.amount, cur)} (${formatPercent(pl.percent)})` : 'Profit / loss: —'}
             </Text>
           </View>
           {pl && (
             <View style={{ alignItems: 'flex-end' }}>
               <Text style={{ color: c.textMuted, fontSize: 12 }}>Value</Text>
-              <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }}>{formatMoney(pl.value)}</Text>
+              <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }}>{formatMoney(pl.value, cur)}</Text>
             </View>
           )}
         </View>
@@ -88,7 +94,7 @@ function StockCardImpl({ item, quote, onPress }: Props) {
           <View style={[styles.targetRow, styles.hitRow, { backgroundColor: c.warnBg }]}>
             <Ionicons name="flag" size={16} color={c.warn} />
             <Text style={{ color: c.warn, fontWeight: '700', flex: 1 }}>
-              {target.kind === 'buy' ? 'Buy' : 'Sell'} target reached · {formatMoney(target.price)}
+              {target.kind === 'buy' ? 'Buy' : 'Sell'} target reached · {formatMoney(target.price, cur)}
             </Text>
           </View>
         ) : (
@@ -99,7 +105,7 @@ function StockCardImpl({ item, quote, onPress }: Props) {
               color={c.textMuted}
             />
             <Text style={{ color: c.textMuted, flex: 1 }}>
-              {target.kind === 'buy' ? 'Buy' : 'Sell'} at <Text style={{ color: c.text, fontWeight: '600' }}>{formatMoney(target.price)}</Text>
+              {target.kind === 'buy' ? 'Buy' : 'Sell'} at <Text style={{ color: c.text, fontWeight: '600' }}>{formatMoney(target.price, cur)}</Text>
               {distance != null && ` · ${Math.abs(distance).toFixed(1)}% ${distance < 0 ? 'below' : 'above'} now`}
             </Text>
           </View>

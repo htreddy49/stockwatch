@@ -7,6 +7,7 @@ import { Banner, Button, Screen } from '@/components/ui';
 import { deleteItem, fetchQuotes, friendlyError, getItem, updateItem } from '@/lib/api';
 import { confirmAsync } from '@/lib/dialog';
 import { formatMoney } from '@/lib/format';
+import { currencyOf, quoteKey } from '@/lib/rules';
 import type { WatchlistItem } from '@/lib/types';
 import { spacing, useColors } from '@/theme';
 
@@ -27,13 +28,13 @@ export default function EditStockScreen() {
       });
   }, [id]);
 
-  const symbol = item?.symbol;
+  const key = item ? quoteKey(item) : null;
   useEffect(() => {
-    if (!symbol) return;
-    fetchQuotes([symbol])
-      .then((q) => setPrice(q[symbol]?.price ?? null))
+    if (!key) return;
+    fetchQuotes([key])
+      .then(({ quotes }) => setPrice(quotes[key]?.price ?? null))
       .catch(() => {});
-  }, [symbol]);
+  }, [key]);
 
   // After a purchase is added/removed the database recalculates the average; fetch it.
   async function reloadItem() {
@@ -96,7 +97,7 @@ export default function EditStockScreen() {
         <View style={{ gap: spacing.sm }}>
           <Banner kind="success">
             Your {item.status === 'owned' ? 'sell' : 'buy'} target was reached
-            {item.alert_price != null ? ` at ${formatMoney(item.alert_price)}` : ''} on {triggered.toLocaleString()}. We won’t alert you again
+            {item.alert_price != null ? ` at ${formatMoney(item.alert_price, currencyOf(item.exchange))}` : ''} on {triggered.toLocaleString()}. We won’t alert you again
             until you change the target or turn the alert back on.
           </Banner>
           <Button title="Turn alert back on" variant="secondary" icon="notifications-outline" onPress={rearm} loading={busy === 'rearm'} />
@@ -107,6 +108,8 @@ export default function EditStockScreen() {
         key={item.id}
         symbol={item.symbol}
         name={item.name}
+        exchange={item.exchange}
+        instrumentKey={item.instrument_key}
         initial={item}
         submitLabel="Save changes"
         onSubmit={async (input) => {
@@ -116,7 +119,7 @@ export default function EditStockScreen() {
         footer={
           <View style={{ gap: spacing.xl }}>
             {item.status === 'owned' && item.purchase_count > 0 && (
-              <PurchaseList itemId={item.id} symbol={item.symbol} currentPrice={price} onChanged={reloadItem} />
+              <PurchaseList itemId={item.id} symbol={item.symbol} currency={currencyOf(item.exchange)} currentPrice={price} onChanged={reloadItem} />
             )}
             <Button title="Remove from watchlist" variant="danger" icon="trash-outline" onPress={remove} loading={busy === 'delete'} />
           </View>

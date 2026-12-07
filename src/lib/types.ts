@@ -1,12 +1,16 @@
-import type { Status } from './rules';
+import type { Exchange, Status } from './rules';
 
-export type { Status };
+export type { Exchange, Status };
 
 export interface WatchlistItem {
   id: string;
   user_id: string;
   symbol: string;
   name: string | null;
+  /** US (priced by Finnhub, in $) or NSE/BSE (priced by Upstox, in ₹). */
+  exchange: Exchange;
+  /** Upstox instrument key for Indian stocks, e.g. NSE_EQ|INE002A01018; null for US. */
+  instrument_key: string | null;
   status: Status;
   buy_target: number | null;
   buy_price: number | null;
@@ -23,7 +27,7 @@ export interface WatchlistItem {
 
 export type WatchlistInput = Pick<
   WatchlistItem,
-  'symbol' | 'name' | 'status' | 'buy_target' | 'buy_price' | 'quantity' | 'sell_target' | 'alert_enabled'
+  'symbol' | 'name' | 'exchange' | 'instrument_key' | 'status' | 'buy_target' | 'buy_price' | 'quantity' | 'sell_target' | 'alert_enabled'
 >;
 
 export interface Quote {
@@ -42,6 +46,17 @@ export interface SymbolMatch {
   symbol: string;
   name: string;
   type: string;
+  exchange: Exchange;
+  instrument_key: string | null;
+}
+
+export type Market = 'US' | 'IN';
+
+export interface UpstoxStatus {
+  available: boolean;
+  connected?: boolean;
+  expires_at?: string | null;
+  received_at?: string | null;
 }
 
 export interface Purchase {

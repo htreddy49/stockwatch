@@ -1,6 +1,6 @@
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from './supabase';
-import type { Purchase, Quote, SymbolMatch, WatchlistInput, WatchlistItem } from './types';
+import type { Market, Purchase, Quote, SymbolMatch, UpstoxStatus, WatchlistInput, WatchlistItem } from './types';
 
 /** Turn Supabase/Postgres errors into short messages a person can act on. */
 export function friendlyError(e: unknown): string {
@@ -27,27 +27,41 @@ async function invoke<T>(fn: string, body: Record<string, unknown>): Promise<T> 
 
 // ─── Stock data (via our Edge Function; the API key stays on the server) ───
 
-export async function fetchQuotes(symbols: string[]): Promise<Record<string, Quote | null>> {
-  if (!symbols.length) return {};
-  const { quotes } = await invoke<{ quotes: Record<string, Quote | null> }>('quotes', { action: 'quote', symbols });
-  return quotes;
+/**
+ * Prices keyed by quote key (see quoteKey in rules: ticker for US, Upstox instrument key for India).
+ * `warning` is set when one market couldn't be priced (e.g. Upstox not connected today).
+ */
+export async function fetchQuotes(keys: string[]): Promise<{ quotes: Record<string, Quote | null>; warning?: string }> {
+  if (!keys.length) return { quotes: {} };
+  return invoke<{ quotes: Record<string, Quote | null>; warning?: string }>('quotes', { action: 'quote', symbols: keys });
 }
 
-export async function searchSymbols(query: string): Promise<SymbolMatch[]> {
-  const { results } = await invoke<{ results: SymbolMatch[] }>('quotes', { action: 'search', query });
+export async function searchSymbols(query: string, market: Market = 'US'): Promise<SymbolMatch[]> {
+  const { results } = await invoke<{ results: SymbolMatch[] }>('quotes', { action: 'search', query, market });
   return results;
+}
+
+// ─── Upstox connection (only the account named in UPSTOX_OWNER_EMAIL sees it) ───
+
+export async function getUpstoxStatus(): Promise<UpstoxStatus> {
+  return invoke<UpstoxStatus>('upstox-token-request', { action: 'status' });
+}
+
+export async function requestUpstoxLogin(): Promise<void> {
+  await invoke('upstox-token-request', { action: 'request' });
 }
 
 // ─── Watchlist (Row-Level Security limits every query to the signed-in user) ───
 
 const COLUMNS =
-  'id, user_id, symbol, name, status, buy_target, buy_price, quantity, sell_target, alert_enabled, alert_triggered_at, alert_price, purchase_count, created_at, updated_at';
+  'id, user_id, symbol, name, exchange, instrument_key, status, buy_target, buy_price, quantity, sell_target, alert_enabled, alert_triggered_at, alert_price, purchase_count, created_at, updated_at';
 
 function normalize(row: Record<string, unknown>): WatchlistItem {
   // numeric columns arrive as strings or numbers depending on size; make them numbers.
   const num = (v: unknown) => (v == null ? null : Number(v));
   return {
     ...(row as unknown as WatchlistItem),
+    exchange: ((row.exchange as string) ?? 'US') as WatchlistItem['exchange'],
     buy_target: num(row.buy_target),
     buy_price: num(row.buy_price),
     quantity: num(row.quantity),

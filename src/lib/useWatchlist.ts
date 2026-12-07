@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { fetchQuotes, friendlyError, listItems } from './api';
+import { quoteKey } from './rules';
 import type { Quote, WatchlistItem } from './types';
 
 const REFRESH_MS = 30_000;
@@ -16,12 +17,12 @@ export function useWatchlist() {
   const itemsRef = useRef<WatchlistItem[]>([]);
 
   const loadQuotes = useCallback(async (list: WatchlistItem[]) => {
-    const symbols = [...new Set(list.map((i) => i.symbol))];
-    if (!symbols.length) return;
+    const keys = [...new Set(list.map(quoteKey))];
+    if (!keys.length) return;
     try {
-      const q = await fetchQuotes(symbols);
+      const { quotes: q, warning } = await fetchQuotes(keys);
       setQuotes((prev) => ({ ...prev, ...q }));
-      setQuoteError(null);
+      setQuoteError(warning ?? null);
       setUpdatedAt(new Date());
     } catch (e) {
       setQuoteError(friendlyError(e));

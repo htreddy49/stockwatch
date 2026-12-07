@@ -10,3 +10,10 @@ verify_jwt = true
 # Called by pg_cron, not by users; it checks its own CRON_SECRET header instead.
 [functions.check-alerts]
 verify_jwt = false
+
+[functions.upstox-notifier]
+verify_jwt = false
+
+[functions.upstox-token-request]
+# The app's calls are checked inside the function (owner only); the cron call uses x-cron-secret.
+verify_jwt = false

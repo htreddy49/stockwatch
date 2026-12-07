@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { addPurchase, deletePurchase, friendlyError, listPurchases } from '@/lib/api';
 import { confirmAsync } from '@/lib/dialog';
 import { formatDate, today, validateDate } from '@/lib/dates';
-import { formatMoney, formatQuantity, parseNumber } from '@/lib/format';
+import { type Currency, currencySymbol, formatMoney, formatQuantity, parseNumber } from '@/lib/format';
 import type { Purchase } from '@/lib/types';
 import { radius, spacing, useColors } from '@/theme';
 import { Banner, Button, TextField } from './ui';
@@ -12,12 +12,13 @@ import { Banner, Button, TextField } from './ui';
 interface Props {
   itemId: string;
   symbol: string;
+  currency?: Currency;
   currentPrice?: number | null;
   /** Called after a purchase is added or removed, so the parent can reload the new average. */
   onChanged: () => void;
 }
 
-export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props) {
+export function PurchaseList({ itemId, symbol, currency = 'USD', currentPrice, onChanged }: Props) {
   const c = useColors();
   const [purchases, setPurchases] = useState<Purchase[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,7 +89,7 @@ export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props)
   async function remove(purchase: Purchase) {
     const ok = await confirmAsync(
       'Remove this purchase?',
-      `${formatQuantity(purchase.quantity)} shares of ${symbol} at ${formatMoney(purchase.price)} on ${formatDate(purchase.bought_on)}. Your average cost will be recalculated.`,
+      `${formatQuantity(purchase.quantity)} shares of ${symbol} at ${formatMoney(purchase.price, currency)} on ${formatDate(purchase.bought_on)}. Your average cost will be recalculated.`,
       'Remove',
       true,
     );
@@ -135,10 +136,10 @@ export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props)
             >
               <View style={{ flex: 1 }}>
                 <Text style={{ color: c.text, fontSize: 15, fontWeight: '600' }}>
-                  {formatQuantity(p.quantity)} {p.quantity === 1 ? 'share' : 'shares'} at {formatMoney(p.price)}
+                  {formatQuantity(p.quantity)} {p.quantity === 1 ? 'share' : 'shares'} at {formatMoney(p.price, currency)}
                 </Text>
                 <Text style={{ color: c.textMuted, fontSize: 13 }}>
-                  {formatDate(p.bought_on)} · cost {formatMoney(p.price * p.quantity)}
+                  {formatDate(p.bought_on)} · cost {formatMoney(p.price * p.quantity, currency)}
                 </Text>
               </View>
               {!only && (
@@ -147,7 +148,7 @@ export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props)
                   disabled={deletingId !== null}
                   hitSlop={8}
                   accessibilityRole="button"
-                  accessibilityLabel={`Remove purchase of ${formatQuantity(p.quantity)} shares at ${formatMoney(p.price)}`}
+                  accessibilityLabel={`Remove purchase of ${formatQuantity(p.quantity)} shares at ${formatMoney(p.price, currency)}`}
                   style={({ pressed }) => ({ padding: spacing.sm, opacity: pressed ? 0.6 : 1 })}
                 >
                   {deletingId === p.id ? <ActivityIndicator color={c.danger} /> : <Ionicons name="trash-outline" size={20} color={c.danger} />}
@@ -163,7 +164,7 @@ export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props)
           <Text style={{ fontSize: 15, fontWeight: '700', color: c.text }}>New purchase</Text>
           <TextField
             label="Price per share"
-            prefix="$"
+            prefix={currencySymbol(currency)}
             value={price}
             onChangeText={field('price', setPrice)}
             error={errors.price}
@@ -172,7 +173,7 @@ export function PurchaseList({ itemId, symbol, currentPrice, onChanged }: Props)
           />
           {!!currentPrice && (
             <Pressable onPress={() => field('price', setPrice)(currentPrice.toFixed(2))} style={{ alignSelf: 'flex-start' }}>
-              <Text style={{ color: c.primary, fontWeight: '600' }}>Use today’s price ({formatMoney(currentPrice)})</Text>
+              <Text style={{ color: c.primary, fontWeight: '600' }}>Use today’s price ({formatMoney(currentPrice, currency)})</Text>
             </Pressable>
           )}
           <TextField

@@ -3,18 +3,19 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { StockForm } from '@/components/StockForm';
-import { Banner, Screen, TextField } from '@/components/ui';
+import { Banner, Screen, Segmented, TextField } from '@/components/ui';
 import { createItem, friendlyError, searchSymbols } from '@/lib/api';
-import type { SymbolMatch } from '@/lib/types';
+import type { Market, SymbolMatch } from '@/lib/types';
 import { radius, spacing, useColors } from '@/theme';
 
 export default function AddStockScreen() {
   const c = useColors();
+  const [market, setMarket] = useState<Market>('US');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SymbolMatch[]>([]);
   const [searching, setSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [picked, setPicked] = useState<{ symbol: string; name: string | null } | null>(null);
+  const [picked, setPicked] = useState<Pick<SymbolMatch, 'symbol' | 'exchange' | 'instrument_key'> & { name: string | null } | null>(null);
 
   // Search as the user types (debounced).
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function AddStockScreen() {
     const t = setTimeout(async () => {
       setSearching(true);
       try {
-        const r = await searchSymbols(q);
+        const r = await searchSymbols(q, market);
         if (alive) {
           setResults(r);
           setError(null);
@@ -39,7 +40,7 @@ export default function AddStockScreen() {
       alive = false;
       clearTimeout(t);
     };
-  }, [query]);
+  }, [query, market]);
 
   if (picked) {
     return (
@@ -47,6 +48,8 @@ export default function AddStockScreen() {
         <StockForm
           symbol={picked.symbol}
           name={picked.name}
+          exchange={picked.exchange}
+          instrumentKey={picked.instrument_key}
           submitLabel="Add to watchlist"
           onSubmit={async (input) => {
             await createItem(input);
@@ -65,15 +68,28 @@ export default function AddStockScreen() {
   const hasQuery = query.trim().length > 0;
   const shown = hasQuery ? results : [];
   const typed = query.trim().toUpperCase();
-  const typedIsTicker = /^[A-Z0-9.\-]{1,15}$/.test(typed) && !shown.some((r) => r.symbol === typed);
+  // Typing a bare ticker only works for US stocks; Indian ones need the Upstox instrument key from search.
+  const typedIsTicker = market === 'US' && /^[A-Z0-9.\-]{1,15}$/.test(typed) && !shown.some((r) => r.symbol === typed);
 
   return (
     <Screen>
+      <Segmented
+        value={market}
+        onChange={(m) => {
+          setMarket(m);
+          setResults([]);
+          setError(null);
+        }}
+        options={[
+          { value: 'US', label: 'US stocks' },
+          { value: 'IN', label: 'India (NSE/BSE)' },
+        ]}
+      />
       <TextField
         label="Find a stock"
         value={query}
         onChangeText={setQuery}
-        placeholder="Company name or ticker, e.g. Apple or AAPL"
+        placeholder={market === 'US' ? 'Company name or ticker, e.g. Apple or AAPL' : 'Company name or symbol, e.g. Reliance'}
         autoFocus
         autoCapitalize="characters"
         autoCorrect={false}
@@ -85,8 +101,8 @@ export default function AddStockScreen() {
       <View style={{ gap: spacing.sm }}>
         {shown.map((r) => (
           <Pressable
-            key={r.symbol}
-            onPress={() => setPicked({ symbol: r.symbol, name: r.name })}
+            key={r.instrument_key ?? r.symbol}
+            onPress={() => setPicked({ symbol: r.symbol, name: r.name, exchange: r.exchange, instrument_key: r.instrument_key })}
             style={({ pressed }) => ({
               flexDirection: 'row',
               alignItems: 'center',
@@ -103,12 +119,13 @@ export default function AddStockScreen() {
             <Text style={{ color: c.textMuted, flex: 1 }} numberOfLines={1}>
               {r.name}
             </Text>
+            {r.exchange !== 'US' && <Text style={{ color: c.textMuted, fontSize: 12, fontWeight: '700' }}>{r.exchange}</Text>}
             <Ionicons name="chevron-forward" size={18} color={c.textMuted} />
           </Pressable>
         ))}
 
         {!searching && typedIsTicker && (
-          <Pressable onPress={() => setPicked({ symbol: typed, name: null })} style={{ padding: spacing.md }}>
+          <Pressable onPress={() => setPicked({ symbol: typed, name: null, exchange: 'US', instrument_key: null })} style={{ padding: spacing.md }}>
             <Text style={{ color: c.primary, fontWeight: '600' }}>Use “{typed}” as the ticker</Text>
           </Pressable>
         )}

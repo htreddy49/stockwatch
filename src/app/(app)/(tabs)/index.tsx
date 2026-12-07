@@ -4,8 +4,8 @@ import { useMemo } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
 import { StockCard } from '@/components/StockCard';
 import { Banner, Button } from '@/components/ui';
-import { formatMoney, formatPercent, formatSignedMoney, plLabel } from '@/lib/format';
-import { profitLoss } from '@/lib/rules';
+import { type Currency, formatMoney, formatPercent, formatSignedMoney, plLabel } from '@/lib/format';
+import { currencyOf, profitLoss, quoteKey } from '@/lib/rules';
 import { useWatchlist } from '@/lib/useWatchlist';
 import { radius, spacing, useColors } from '@/theme';
 
@@ -13,21 +13,24 @@ export default function WatchlistScreen() {
   const c = useColors();
   const { items, quotes, error, quoteError, refreshing, refresh, updatedAt } = useWatchlist();
 
-  // Portfolio total across owned stocks that have a price.
-  const total = useMemo(() => {
-    let cost = 0;
-    let value = 0;
-    let count = 0;
+  // Portfolio totals across owned stocks that have a price, one per currency ($ for US, ₹ for India).
+  const totals = useMemo(() => {
+    const sums: Partial<Record<Currency, { cost: number; value: number }>> = {};
     for (const item of items ?? []) {
-      const q = quotes[item.symbol];
+      const q = quotes[quoteKey(item)];
       const pl = q ? profitLoss(item, q.price) : null;
-      if (pl) {
-        cost += pl.cost;
-        value += pl.value;
-        count++;
-      }
+      if (!pl) continue;
+      const cur = currencyOf(item.exchange);
+      const sum = (sums[cur] ??= { cost: 0, value: 0 });
+      sum.cost += pl.cost;
+      sum.value += pl.value;
     }
-    return count ? { cost, value, amount: value - cost, percent: cost ? ((value - cost) / cost) * 100 : 0 } : null;
+    return (Object.entries(sums) as [Currency, { cost: number; value: number }][]).map(([currency, { cost, value }]) => ({
+      currency,
+      value,
+      amount: value - cost,
+      percent: cost ? ((value - cost) / cost) * 100 : 0,
+    }));
   }, [items, quotes]);
 
   if (items === null) {
@@ -49,13 +52,19 @@ export default function WatchlistScreen() {
           <View style={{ gap: spacing.md }}>
             {error && <Banner>{error}</Banner>}
             {quoteError && !error && <Banner>Prices couldn’t be updated: {quoteError}</Banner>}
-            {total && (
-              <View style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1.5, borderRadius: radius.lg, padding: spacing.lg }}>
-                <Text style={{ color: c.textMuted, fontSize: 13 }}>My stocks are worth</Text>
-                <Text style={{ color: c.text, fontSize: 28, fontWeight: '800', marginVertical: 2 }}>{formatMoney(total.value)}</Text>
-                <Text style={{ color: total.amount >= 0 ? c.up : c.down, fontSize: 15, fontWeight: '700' }}>
-                  {plLabel(total.amount)} {formatSignedMoney(total.amount)} ({formatPercent(total.percent)})
-                </Text>
+            {totals.length > 0 && (
+              <View style={{ backgroundColor: c.surface, borderColor: c.border, borderWidth: 1.5, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md }}>
+                {totals.map((total) => (
+                  <View key={total.currency}>
+                    <Text style={{ color: c.textMuted, fontSize: 13 }}>
+                      {totals.length > 1 ? (total.currency === 'INR' ? 'My Indian stocks are worth' : 'My US stocks are worth') : 'My stocks are worth'}
+                    </Text>
+                    <Text style={{ color: c.text, fontSize: 28, fontWeight: '800', marginVertical: 2 }}>{formatMoney(total.value, total.currency)}</Text>
+                    <Text style={{ color: total.amount >= 0 ? c.up : c.down, fontSize: 15, fontWeight: '700' }}>
+                      {plLabel(total.amount)} {formatSignedMoney(total.amount, total.currency)} ({formatPercent(total.percent)})
+                    </Text>
+                  </View>
+                ))}
               </View>
             )}
             {updatedAt && items.length > 0 && (
@@ -68,7 +77,7 @@ export default function WatchlistScreen() {
         renderItem={({ item }) => (
           <StockCard
             item={item}
-            quote={quotes[item.symbol]}
+            quote={quotes[quoteKey(item)]}
             onPress={() => router.push({ pathname: '/edit/[id]', params: { id: item.id } })}
           />
         )}

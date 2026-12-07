@@ -71,3 +71,43 @@ export function isUsMarketOpen(now: Date = new Date()): boolean {
   const minutes = Number(get('hour')) * 60 + Number(get('minute'));
   return minutes >= 9 * 60 + 30 && minutes < 16 * 60;
 }
+
+// ───────────────────────── Markets ─────────────────────────
+
+export type Exchange = 'US' | 'NSE' | 'BSE';
+
+/** NSE/BSE regular session: Mon–Fri 09:15–15:30 Asia/Kolkata (holidays not handled). */
+export function isIndianMarketOpen(now: Date = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '';
+  const weekday = get('weekday');
+  if (weekday === 'Sat' || weekday === 'Sun') return false;
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  return minutes >= 9 * 60 + 15 && minutes < 15 * 60 + 30;
+}
+
+export function isMarketOpen(exchange: Exchange, now: Date = new Date()): boolean {
+  return exchange === 'US' ? isUsMarketOpen(now) : isIndianMarketOpen(now);
+}
+
+export function currencyOf(exchange: Exchange): 'USD' | 'INR' {
+  return exchange === 'US' ? 'USD' : 'INR';
+}
+
+/**
+ * The id used to ask for a stock's price: the ticker for US stocks (Finnhub), the Upstox
+ * instrument key for Indian ones (it contains "|", e.g. NSE_EQ|INE002A01018).
+ */
+export function quoteKey(item: { exchange?: Exchange | null; symbol: string; instrument_key?: string | null }): string {
+  return item.exchange && item.exchange !== 'US' && item.instrument_key ? item.instrument_key : item.symbol;
+}
+
+export function isIndianKey(key: string): boolean {
+  return /^(NSE|BSE)_EQ\|[A-Z0-9]{1,24}$/.test(key);
+}

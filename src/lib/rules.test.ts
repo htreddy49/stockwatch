@@ -53,3 +53,23 @@ test('US market hours, in New York time', () => {
   assert.equal(isUsMarketOpen(new Date('2026-07-06T13:30:00Z')), true); // Mon 09:30 EDT (summer)
   assert.equal(isUsMarketOpen(new Date('2026-12-06T16:00:00Z')), false); // Sunday
 });
+
+test('Indian market hours (IST)', async () => {
+  const { isIndianMarketOpen } = await import('./rules.ts');
+  assert.equal(isIndianMarketOpen(new Date('2026-12-07T03:45:00Z')), true); // Mon 09:15 IST
+  assert.equal(isIndianMarketOpen(new Date('2026-12-07T03:44:00Z')), false); // Mon 09:14 IST
+  assert.equal(isIndianMarketOpen(new Date('2026-12-07T09:59:00Z')), true); // Mon 15:29 IST
+  assert.equal(isIndianMarketOpen(new Date('2026-12-07T10:00:00Z')), false); // Mon 15:30 IST
+  assert.equal(isIndianMarketOpen(new Date('2026-12-05T05:00:00Z')), false); // Saturday
+});
+
+test('quoteKey and currency', async () => {
+  const { quoteKey, currencyOf, isIndianKey } = await import('./rules.ts');
+  assert.equal(quoteKey({ symbol: 'AAPL', exchange: 'US', instrument_key: null }), 'AAPL');
+  assert.equal(quoteKey({ symbol: 'AAPL' }), 'AAPL');
+  assert.equal(quoteKey({ symbol: 'RELIANCE', exchange: 'NSE', instrument_key: 'NSE_EQ|INE002A01018' }), 'NSE_EQ|INE002A01018');
+  assert.equal(currencyOf('BSE'), 'INR');
+  assert.equal(isIndianKey('NSE_EQ|INE002A01018'), true);
+  assert.equal(isIndianKey('NSE_FO|123'), false);
+  assert.equal(isIndianKey('AAPL'), false);
+});
